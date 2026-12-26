@@ -1021,4 +1021,99 @@ export async function youthChannels(platform) {
   return pickArray(body, ['list', 'info']);
 }
 
+/* ------------------------- 概念版 5.2.7 逆向能力 ------------------------- */
+/** 听歌等级（成长等级），无需登录 */
+export async function youthUserLevel(userid, channel = 'default') {
+  const body = await get('/youth/user/level', { userid, channel });
+  return body?.data || {};
+}
+
+/** 概念版新歌榜信息 / 歌曲 / 热门榜 */
+export async function youthRankInfo(rankId) {
+  const body = await get('/youth/rank/info', { rank_id: rankId });
+  return body?.data || {};
+}
+export async function youthRankSongs(rankId, page = 1, pagesize = 20) {
+  const body = await get('/youth/rank/song', { rank_id: rankId, page, pagesize });
+  const data = body?.data;
+  const list = Array.isArray(data) ? data : data?.list || [];
+  return { songs: normalizeSongs(list), total: Number(data?.total || list.length) };
+}
+export async function youthRankHot(page = 1, pagesize = 20) {
+  const body = await get('/youth/rank/hot', { page, pagesize });
+  const data = body?.data;
+  const list = Array.isArray(data) ? data : data?.list || [];
+  return { songs: normalizeSongs(list), total: Number(data?.total || list.length) };
+}
+
+/** 头像挂饰（dynamic 优先，url 兜底） */
+export async function userPendant(userid) {
+  const body = await get('/user/pendant', { userid });
+  const d = body?.data || {};
+  const url = d.dynamic || d.url || '';
+  return { ...d, displayUrl: url, has: Boolean(url || d.pendant_id) };
+}
+
+/** 勋章馆（H5 签名） */
+export async function medalInfo(type = 'fans_medal', classifyId = 1) {
+  const body = await get('/medal/info', { type, classify_id: classifyId });
+  return body?.data || body || {};
+}
+export async function medalSummary(userid) {
+  const body = await get('/medal/user/summary', { userid });
+  return body?.data || body || {};
+}
+export async function medalUserList(userid) {
+  const body = await get('/medal/user/list', { userid });
+  return body?.data || body || {};
+}
+
+/** MV 搜索（拿 mvhash）与 MV 评论 */
+export async function mvSearch(keyword, page = 1, pagesize = 10) {
+  const body = await get('/mv/search', { keyword, page, pagesize });
+  return body?.data?.info || [];
+}
+export async function mvComment(mvhash, page = 1, pagesize = 20) {
+  const body = await get('/mv/comment', { mvhash, page, pagesize });
+  const list = body?.list || [];
+  return {
+    list,
+    hot: body?.weightList || [],
+    total: Number(body?.count || 0),
+    maxPage: Number(body?.maxPage || 1),
+    childrenid: body?.childrenid || '',
+  };
+}
+
+/** 概念版多音质取流（v5/url），以及自动挑最高可用档 */
+export async function liteSongUrl(song, quality = '128') {
+  const body = await get('/lite/song/url', {
+    hash: song.hash,
+    album_audio_id: song.albumAudioId || 0,
+    quality,
+  });
+  return parseUrlBody(body);
+}
+export async function liteAutoQuality(song) {
+  for (const q of ['super', 'high', 'flac', '320', '128']) {
+    try {
+      const res = await liteSongUrl(song, q);
+      if (res.url) return { ...res, quality: q };
+    } catch {}
+  }
+  return null;
+}
+
+/** 刷新概念版动态音质配置（RL / QL） */
+export async function liteConfigRefresh() {
+  const body = await get('/lite/config');
+  return body?.data?.profile || {};
+}
+
+/** 剩余流量配额 */
+export async function userQuota() {
+  const body = await get('/user/quota');
+  return body?.data || {};
+}
+
 export { request };

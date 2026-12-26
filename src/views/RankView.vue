@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
-import { rankList } from '@/api';
+import { rankList, youthRankInfo, youthRankSongs, youthRankHot } from '@/api';
 import CoverImage from '@/components/common/CoverImage.vue';
 import Icon from '@/components/common/Icon.vue';
 import { useAppStore } from '@/stores/app';
@@ -14,6 +14,10 @@ const { playAll } = useSongActions();
 const loading = ref(true);
 const ranks = ref([]);
 const activeGroup = ref('all');
+const conceptRanks = ref([]);
+const conceptLoading = ref(false);
+
+const CONCEPT_IDS = [27, 28, 50];
 
 const groups = computed(() => {
   const map = new Map();
@@ -22,16 +26,62 @@ const groups = computed(() => {
     if (!map.has(key)) map.set(key, []);
     map.get(key).push(r);
   });
-  return [{ key: 'all', label: '全部' }, ...[...map.keys()].map((k) => ({ key: k, label: k }))];
+  return [
+    { key: 'all', label: '全部' },
+    { key: 'concept', label: '概念版新歌' },
+    ...[...map.keys()].map((k) => ({ key: k, label: k })),
+  ];
 });
 
 const shown = computed(() => {
+  if (activeGroup.value === 'concept') return conceptRanks.value;
   if (activeGroup.value === 'all') return ranks.value;
   return ranks.value.filter((r) => {
     const key = r.raw?.classify === 2 ? '特色' : r.raw?.classify === 3 ? '地区' : '热门';
     return key === activeGroup.value;
   });
 });
+
+/** 概念版 5.2.7 新歌榜（27 华语 / 28 欧美 / 50 日韩） */
+async function loadConcept() {
+  if (conceptRanks.value.length || conceptLoading.value) return;
+  conceptLoading.value = true;
+  try {
+    const built = await Promise.all(CONCEPT_IDS.map(async (id) => {
+      try {
+        const [info, songs] = await Promise.all([youthRankInfo(id), youthRankSongs(id, 1, 20)]);
+        return {
+          id: `youth-${id}`,
+          name: info?.rank_name || `概念版新歌 ${id}`,
+          cover: '',
+          playCount: 0,
+          songs: songs.songs || [],
+        };
+      } catch {
+        return null;
+      }
+    }));
+    conceptRanks.value = built.filter(Boolean);
+    if (!conceptRanks.value.length) {
+      const hot = await youthRankHot(1, 20).catch(() => ({ songs: [] }));
+      if (hot.songs?.length) {
+        conceptRanks.value = [{ id: 'youth-hot', name: '概念版热门榜', cover: '', playCount: 0, songs: hot.songs }];
+      }
+    }
+  } finally {
+    conceptLoading.value = false;
+  }
+}
+
+watch(activeGroup, (v) => { if (v === 'concept') loadConcept(); });
+
+function openRank(r) {
+  if (String(r.id).startsWith('youth-')) {
+    if (r.songs?.length) playAll(r.songs, 0);
+    return;
+  }
+  router.push(`/rank/${r.id}`);
+}
 
 async function load() {
   loading.value = true;
@@ -62,8 +112,8 @@ watch(() => app.platform, load);
       </div>
     </div>
 
-    <div v-loading="loading" class="grid">
-      <div v-for="r in shown" :key="r.id" class="card" @click="router.push(`/rank/${r.id}`)">
+    <div v-loading="loading || conceptLoading" class="grid">
+      <div v-for="r in shown" :key="r.id" class="card" @click="openRank(r)">
         <div class="card-cover">
           <CoverImage :src="r.cover" size="100%" :radius="10" />
           <button class="play" @click.stop="playAll(r.songs, 0)">

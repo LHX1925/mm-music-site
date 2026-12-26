@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia';
 import { computed, ref, watch } from 'vue';
 import { ElMessage } from 'element-plus';
-import { lyric as fetchLyric, mvOfSong, searchSongs, songClimax, songUrl, songUrlAuth, songUrlNew, userCloudUrl, userVerify } from '@/api';
+import { liteAutoQuality, lyric as fetchLyric, mvOfSong, searchSongs, songClimax, songUrl, songUrlAuth, songUrlNew, userCloudUrl, userVerify } from '@/api';
 import { useAppStore } from './app';
 import { useLibraryStore } from './library';
 import { useUserStore } from './user';
@@ -333,6 +333,14 @@ export const usePlayerStore = defineStore('player', () => {
             return trialRes.url;
           }
         }
+      }
+    }
+    // 概念版 5.2.7 v5/url 兜底：常规取流链全失败时改用逆向协议的多音质地址
+    if (app.platform === 'lite' && song?.hash) {
+      const liteRes = await liteAutoQuality(song).catch(() => null);
+      if (liteRes?.url) {
+        activeQuality.value = liteRes.quality;
+        return liteRes.url;
       }
     }
     throw new Error(lastError);

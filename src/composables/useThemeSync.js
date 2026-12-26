@@ -56,6 +56,7 @@ export function applyTheme(settings = readSettings()) {
   root.style.setProperty('--kg-accent-dark', mode === 'dark' ? shade(accent, 22) : shade(accent, -12));
   root.style.setProperty('--kg-accent-soft', hexToRgba(accent, mode === 'dark' ? 0.16 : 0.12));
   document.body.dataset.theme = mode;
+  window.QyinGlass?.refresh?.();
   return mode;
 }
 

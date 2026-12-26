@@ -12,6 +12,7 @@ import { useVipStore } from '@/stores/vip';
 import { useUiStore } from '@/stores/ui';
 import { formatCount } from '@/utils/format';
 import { platformIcon } from '@/utils/brand';
+import { youthUserLevel, userPendant, medalSummary, userQuota, loginDevice } from '@/api';
 
 const app = useAppStore();
 const user = useUserStore();
@@ -47,6 +48,52 @@ const shortcuts = [
   { icon: 'settings', label: '设置', desc: '偏好与系统', path: '/settings' },
 ];
 
+/** 概念版 5.2.7 逆向能力：听歌等级 / 头像挂饰 / 勋章汇总 / 设备列表 / 流量配额 */
+const levelInfo = ref(null);
+const pendantInfo = ref(null);
+const medalInfo = ref(null);
+const devices = ref([]);
+const quota = ref(null);
+const accountLoading = ref(false);
+
+function findDevList(obj) {
+  if (Array.isArray(obj)) return obj.filter((x) => x && typeof x === 'object');
+  if (!obj || typeof obj !== 'object') return [];
+  for (const k of ['dev', 'devs', 'device', 'devices', 'list', 'info', 'data']) {
+    if (k in obj) {
+      const r = findDevList(obj[k]);
+      if (r.length) return r;
+    }
+  }
+  for (const v of Object.values(obj)) {
+    const r = findDevList(v);
+    if (r.length) return r;
+  }
+  return [];
+}
+
+async function loadConceptProfile() {
+  const uid = user.session?.userid || user.userid;
+  if (!uid) return;
+  accountLoading.value = true;
+  try {
+    const [lv, pd, md, qt, dv] = await Promise.allSettled([
+      youthUserLevel(uid),
+      userPendant(uid),
+      medalSummary(uid),
+      userQuota(),
+      loginDevice(app.platform),
+    ]);
+    levelInfo.value = lv.status === 'fulfilled' ? lv.value : null;
+    pendantInfo.value = pd.status === 'fulfilled' ? pd.value : null;
+    medalInfo.value = md.status === 'fulfilled' ? md.value : null;
+    quota.value = qt.status === 'fulfilled' ? qt.value : null;
+    devices.value = dv.status === 'fulfilled' ? findDevList(dv.value) : [];
+  } finally {
+    accountLoading.value = false;
+  }
+}
+
 async function refresh() {
   loading.value = true;
   try {
@@ -56,6 +103,7 @@ async function refresh() {
       library.loadCloud(),
       library.loadFollowSingers(),
       vip.load(),
+      loadConceptProfile(),
     ]);
   } finally {
     loading.value = false;
@@ -142,6 +190,45 @@ onMounted(refresh);
         <span class="stat-value">{{ formatCount(s.value) }}</span>
         <span class="stat-label">{{ s.label }}</span>
       </button>
+    </section>
+
+    <!-- 概念版身份卡（听歌等级 / 头像挂饰 / 勋章 / 设备 / 流量） -->
+    <section class="block" v-if="user.isLogin" v-loading="accountLoading">
+      <header class="block-head">
+        <h2>概念版身份</h2>
+        <button class="more" @click="loadConceptProfile">刷新 <Icon name="refresh" :size="11" /></button>
+      </header>
+      <div class="identity">
+        <div class="id-item">
+          <span class="id-label">听歌等级</span>
+          <span class="id-value">
+            <template v-if="levelInfo?.level != null">Lv.{{ levelInfo.level }} {{ levelInfo.title || '' }}</template>
+            <template v-else>—</template>
+          </span>
+          <span class="id-sub">听歌值 {{ levelInfo?.score ?? 0 }}</span>
+        </div>
+        <div class="id-item">
+          <span class="id-label">头像挂饰</span>
+          <span class="id-value">{{ pendantInfo?.has ? (pendantInfo.pendant_name || `挂饰 #${pendantInfo.pendant_id}`) : '无挂饰' }}</span>
+          <span class="id-sub">{{ pendantInfo?.has ? '概念版专属展示' : '暂未佩戴' }}</span>
+          <img v-if="pendantInfo?.displayUrl" class="pendant-thumb" :src="pendantInfo.displayUrl" alt="" />
+        </div>
+        <div class="id-item">
+          <span class="id-label">勋章</span>
+          <span class="id-value">{{ medalInfo?.user_info?.medal_total ?? 0 }} 枚</span>
+          <span class="id-sub">{{ medalInfo?.user_info?.name || '我的勋章馆' }}</span>
+        </div>
+        <div class="id-item">
+          <span class="id-label">登录设备</span>
+          <span class="id-value">{{ devices.length }} 台</span>
+          <span class="id-sub">{{ devices.length ? '仅本机查看' : '暂未获取到' }}</span>
+        </div>
+        <div class="id-item">
+          <span class="id-label">流量配额</span>
+          <span class="id-value">{{ quota?.remain ?? '—' }}</span>
+          <span class="id-sub">总量 {{ quota?.total ?? '—' }} · 消耗 {{ quota?.consume ?? 0 }}</span>
+        </div>
+      </div>
     </section>
 
     <!-- 快捷入口 -->
@@ -552,5 +639,46 @@ onMounted(refresh);
 .danger-row .k {
   color: #e5484d;
   font-weight: 600;
+}
+.identity {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px;
+}
+.id-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--kg-panel-2);
+  border: 1px solid var(--kg-line);
+  min-width: 0;
+}
+.id-label {
+  font-size: 11px;
+  color: var(--kg-text-3);
+}
+.id-value {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--kg-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.id-sub {
+  font-size: 10.5px;
+  color: var(--kg-text-2);
+}
+.pendant-thumb {
+  position: absolute;
+  right: 10px;
+  top: 10px;
+  width: 30px;
+  height: 30px;
+  object-fit: contain;
+  border-radius: 6px;
 }
 </style>
