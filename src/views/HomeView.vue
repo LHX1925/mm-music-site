@@ -4,18 +4,19 @@ import { useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import {
   artistAudios,
-  audioRelated,
   continuePlayInfo,
   everydayRecommend,
-  everydayStyleRecommend,
+  everydayStyleSongs,
   personalFm,
   rankAudios,
   rankList,
   recommendSongs,
+  relatedSongs,
   topPlaylists,
-  topSong,
+  topSongList,
   userPreference,
 } from '@/api';
+import { normalizeSong } from '@/api/normalize';
 import { buildTasteProfile, pickDiverse, scoreCandidates, songKey } from '@/utils/recommendTaste';
 import Icon from '@/components/common/Icon.vue';
 import CoverImage from '@/components/common/CoverImage.vue';
@@ -122,11 +123,20 @@ function asSongs(value) {
   return d.song_list || d.songs || d.list || d.info || [];
 }
 
+/** 兜底：任何来源如果还是原始字段（缺歌名/歌手/封面或 albumAudioId），现场归一化一次 */
+function toDisplaySong(s) {
+  if (!s || typeof s !== 'object' || !s.hash) return null;
+  if (s.name && s.singer && 'cover' in s && 'albumAudioId' in s) return s;
+  const fixed = normalizeSong(s.raw || s);
+  return fixed && fixed.hash ? fixed : s;
+}
+
 function mergeSongs(...groups) {
   const seen = new Set();
   const out = [];
   for (const g of groups) {
-    for (const s of asSongs(g)) {
+    for (const raw of asSongs(g)) {
+      const s = toDisplaySong(raw);
       if (!s?.hash) continue;
       const key = `${s.hash}_${s.albumAudioId}`;
       if (seen.has(key)) continue;
@@ -165,7 +175,7 @@ async function load() {
       rankList(),
       userPreference(app.platform),
       user.isLogin ? continuePlayInfo(app.platform) : Promise.resolve({ songs: [] }),
-      topSong({ pagesize: 30 }),
+      topSongList(app.platform, 30),
     ]);
     const recSongs = rec.status === 'fulfilled' ? rec.value.songs || [] : [];
     if (rec.status === 'fulfilled') dailyCover.value = rec.value.cover || '';
@@ -227,12 +237,12 @@ async function fetchFreshBatch(limit = 30) {
     personalFm(app.platform, { action: 'play' }).catch(() => []),
     recommendSongs(app.platform).catch(() => []),
     everydayRecommend(app.platform).then((r) => r.songs || []).catch(() => []),
-    topSong({ pagesize: 30 }).catch(() => []),
+    topSongList(app.platform, 30).catch(() => []),
     artistIds.slice(0, 3).map((id) => artistAudios({ id, pagesize: 30, sort: 'hot' }).catch(() => [])),
-    seedSongs.map((s) => audioRelated({ album_audio_id: s.albumAudioId, pagesize: 30 }).catch(() => [])),
+    seedSongs.map((s) => relatedSongs(app.platform, s.albumAudioId, 30).catch(() => [])),
   ];
   if (profile.tagIds.length) {
-    tasks.push(everydayStyleRecommend({ tagids: profile.tagIds.slice(0, 8).join(',') }).catch(() => []));
+    tasks.push(everydayStyleSongs(app.platform, profile.tagIds.slice(0, 8).join(',')).catch(() => []));
   }
   const results = await Promise.all(tasks.flat());
   const candidates = mergeSongs(...results.map((r) => asSongs(r)).flat());

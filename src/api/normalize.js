@@ -29,16 +29,28 @@ function toSeconds(v) {
   return Math.round(n);
 }
 
-/** 歌手字段可能是字符串、数组、author 列表 */
-function singersOf(raw) {
-  const direct = first(raw.SingerName, raw.singername, raw.author_name, raw.singer_name, raw.artist_name);
+/** 歌手字段可能是字符串、数组、author 列表（含 /audio/related 的 authors[].base 嵌套） */
+function singersOf(raw = {}) {
+  const base = raw.base && typeof raw.base === 'object' ? raw.base : {};
+  const direct = first(
+    raw.SingerName,
+    raw.singername,
+    raw.author_name,
+    raw.singer_name,
+    raw.artist_name,
+    raw.singer,
+    base.author_name,
+    base.SingerName,
+    base.singername
+  );
   if (direct) return String(direct).replace(/,/g, '、');
   const arr = first(raw.authors, raw.singerinfo, raw.singer_list);
   if (Array.isArray(arr)) {
-    return arr
-      .map((a) => first(a.author_name, a.singer_name, a.name, a.nickname))
+    const joined = arr
+      .map((a) => first(a?.author_name, a?.singer_name, a?.name, a?.nickname, a?.base?.author_name, a?.base?.name))
       .filter(Boolean)
       .join('、');
+    if (joined) return joined;
   }
   if (raw.author) return String(raw.author);
   return '未知歌手';
@@ -57,6 +69,8 @@ function nameFromFilename(filename) {
  */
 export function normalizeSong(raw = {}) {
   if (!raw) return null;
+  // /audio/related 等接口把歌名/歌手/专辑放在 base 里，顶层只有 audio_info/album_info
+  const base = raw.base && typeof raw.base === 'object' ? raw.base : {};
   const audio = raw.audio_info || raw.audioInfo || {};
   const tp = raw.trans_param || raw.transParam || {};
   const albumInfo = raw.album_info || raw.albuminfo || {};
@@ -67,6 +81,8 @@ export function normalizeSong(raw = {}) {
       raw.FileHash,
       raw.hash,
       raw.file_hash,
+      base.hash,
+      audio.hash,
       audio.hash_320,
       audio.hash_128,
       raw.hash_320,
@@ -87,7 +103,12 @@ export function normalizeSong(raw = {}) {
     raw.name,
     raw.audio_name,
     raw.ori_audio_name,
-    nameFromFilename(raw.filename || raw.FileName)
+    base.SongName,
+    base.songname,
+    base.name,
+    base.audio_name,
+    base.ori_audio_name,
+    nameFromFilename(raw.filename || raw.FileName || base.filename || base.FileName)
   );
   // 形如「歌手 - 歌名」的拼接名称，去掉歌手前缀
   if (name && singer && singer !== '未知歌手') {
@@ -95,8 +116,18 @@ export function normalizeSong(raw = {}) {
     if (String(name).startsWith(prefix)) name = String(name).slice(prefix.length);
   }
 
-  const albumId = first(raw.AlbumID, raw.album_id, albumInfo.album_id, raw.albumid, 0);
-  const albumAudioId = first(raw.MixSongID, raw.mixsongid, raw.add_mixsongid, raw.album_audio_id, raw.audio_id, raw.Audioid, 0);
+  const albumId = first(raw.AlbumID, raw.album_id, albumInfo.album_id, base.album_id, raw.albumid, 0);
+  const albumAudioId = first(
+    raw.MixSongID,
+    raw.mixsongid,
+    raw.add_mixsongid,
+    raw.album_audio_id,
+    base.album_audio_id,
+    raw.audio_id,
+    base.audio_id,
+    raw.Audioid,
+    0
+  );
 
   const qualities = [];
   if (first(raw.FileHash, raw.hash_128, audio.hash_128)) qualities.push({ key: '128', label: '标准', bitrate: 128 });
@@ -113,7 +144,10 @@ export function normalizeSong(raw = {}) {
     raw.pic,
     raw.cover,
     raw.sizable_cover,
+    base.cover,
+    base.sizable_cover,
     albumInfo.sizable_cover,
+    albumInfo.cover,
     tp.union_cover,
     raw.album_image
   );
@@ -123,11 +157,20 @@ export function normalizeSong(raw = {}) {
     hash: String(hash || '').toUpperCase(),
     name: name || '未知歌曲',
     singer,
-    singerIds: first(raw.SingerId, raw.singer_id, (raw.singerinfo || []).map((s) => s.id), []) || [],
-    album: first(raw.AlbumName, raw.album_name, albumInfo.album_name, albumInfo.name, raw.remark, '') || '',
+    singerIds:
+      first(
+        raw.SingerId,
+        raw.singer_id,
+        (raw.singerinfo || []).map((s) => s.id).filter(Boolean),
+        (Array.isArray(raw.authors) ? raw.authors.map((a) => a?.base?.author_id || a?.author_id || a?.id).filter(Boolean) : []),
+        []
+      ) || [],
+    album: first(raw.AlbumName, raw.album_name, albumInfo.album_name, albumInfo.name, base.album_name, raw.remark, '') || '',
     albumId: Number(albumId) || 0,
     albumAudioId: Number(albumAudioId) || 0,
-    duration: toSeconds(first(raw.Duration, raw.timelength, raw.timelen, raw.time_length, raw.duration, audio.duration_128, 0)),
+    duration: toSeconds(
+      first(raw.Duration, raw.timelength, raw.timelen, raw.time_length, raw.duration, audio.timelength, audio.duration_128, 0)
+    ),
     cover: img(cover, 240),
     coverBig: img(cover, 480),
     privilege: flags.privilege,

@@ -883,6 +883,31 @@ export async function personalFm(platform, { action = 'play', hash = '', songid 
   return normalizeSongs(list);
 }
 
+/**
+ * 归一化版的首页候选接口。
+ * extended.js 里的同名同路由封装（topSong / audioRelated / everydayStyleRecommend）
+ * 只是通用 callApi 透传，返回的是酷狗原始字段（songname / author_name / sizable_cover），
+ * 直接塞进卡片会出现「只有 VIP/MV 标签、没有歌名歌手」的空卡片，这里统一转成前端模型。
+ */
+export async function topSongList(platform, pagesize = 30) {
+  const body = await post('/top/song', { pagesize }, {}, { platform, nocache: true });
+  const list = Array.isArray(body?.data) ? body.data : pickArray(body, ['song_list', 'songs', 'list']);
+  return normalizeSongs(list);
+}
+
+export async function everydayStyleSongs(platform, tagids = '') {
+  const body = await post('/everyday/style/recommend', { tagids }, {}, { platform, nocache: true });
+  const list = body?.data?.song_list || pickArray(body, ['song_list', 'songs', 'list']);
+  return normalizeSongs(list);
+}
+
+export async function relatedSongs(platform, albumAudioId, pagesize = 30) {
+  const body = await get('/audio/related', { album_audio_id: albumAudioId, pagesize }, { platform, nocache: true });
+  const data = body?.data;
+  const list = Array.isArray(data) ? data : pickArray(body, ['song_list', 'songs', 'list', 'audios']);
+  return normalizeSongs(list);
+}
+
 export async function fmRecommend(platform) {
   const body = await get('/fm/recommend', {}, { platform });
   return body?.data || {};
