@@ -569,7 +569,7 @@ onMounted(async () => {
             <span class="sec-desc">桌面歌词悬浮窗：动画 / 字号 / 颜色 / 方向 / 单行 / 延迟 / 收藏</span>
           </header>
           <div class="grid">
-            <SettingCard icon="album" title="桌面歌词" help="独立置顶悬浮窗，锁定后鼠标穿透，Ctrl+Alt+L 解锁">
+            <SettingCard icon="album" title="桌面歌词" help="独立置顶悬浮窗，锁定后鼠标穿透；按提示快捷键（默认 Ctrl+Alt+L，被占用时自动切换）或点右上角「解锁」">
               <SettingToggle :model-value="app.settings.showDesktopLyric" @change="set({ showDesktopLyric: $event })" />
               <div class="set-hint">悬浮窗内可切歌、调字号、置顶与锁定</div>
             </SettingCard>
@@ -750,7 +750,7 @@ onMounted(async () => {
             </SettingCard>
             <SettingCard icon="clock" title="阻止系统休眠" help="播放时保持屏幕不睡眠">              <SettingToggle :model-value="app.settings.preventSleep" @change="set({ preventSleep: $event })" />
             </SettingCard>
-            <SettingCard icon="queue" title="全局快捷键" help="Ctrl+Alt+Space 播放/暂停、Ctrl+Alt+←/→ 切歌；Ctrl+Alt+L 解除桌面歌词锁定">
+            <SettingCard icon="queue" title="全局快捷键" help="Ctrl+Alt+Space 播放/暂停、Ctrl+Alt+←/→ 切歌；桌面歌词锁定后按提示快捷键或点「解锁」按钮">
               <SettingToggle :model-value="app.settings.globalShortcut" @change="set({ globalShortcut: $event })" />
             </SettingCard>
             <SettingCard icon="pause" title="禁用后台节流" help="最小化后保持定时任务与自动领取，需要重启">

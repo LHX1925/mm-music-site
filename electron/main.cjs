@@ -736,6 +736,20 @@ function quitApp() {
 /* ------------------------------------------------------------------ */
 let lyricWindow = null;
 
+/** 锁定桌面歌词后的解锁键候选：Ctrl+Alt+L 被其它程序占用时自动换下一个 */
+const LYRIC_UNLOCK_KEYS = [
+  'CommandOrControl+Alt+L',
+  'CommandOrControl+Shift+L',
+  'CommandOrControl+Alt+Shift+L',
+];
+let lyricUnlockKey = '';
+
+function lyricKeyLabel(accel) {
+  if (!accel) return '';
+  const mod = process.platform === 'darwin' ? 'Cmd' : 'Ctrl';
+  return accel.replace(/CommandOrControl/g, mod).replace(/Alt/g, 'Alt').replace(/Shift/g, 'Shift');
+}
+
 function createLyricWindow() {
   if (lyricWindow) {
     lyricWindow.show();
@@ -783,7 +797,10 @@ function closeLyricWindow() {
     lyricWindow = null;
   }
   lyricLocked = false;
-  try { globalShortcut.unregister('CommandOrControl+Alt+L'); } catch {}
+  lyricUnlockKey = '';
+  for (const key of LYRIC_UNLOCK_KEYS) {
+    try { globalShortcut.unregister(key); } catch {}
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -1145,19 +1162,35 @@ function registerAppShortcuts() {
 let lyricLocked = false;
 function registerLyricUnlockShortcut() {
   try {
-    globalShortcut.unregister('CommandOrControl+Alt+L');
-    if (!lyricLocked) return;
-    globalShortcut.register('CommandOrControl+Alt+L', () => {
+    for (const key of LYRIC_UNLOCK_KEYS) {
+      try { globalShortcut.unregister(key); } catch {}
+    }
+    lyricUnlockKey = '';
+    if (!lyricLocked) return lyricUnlockKey;
+
+    const onUnlock = () => {
       lyricLocked = false;
       if (lyricWindow && !lyricWindow.isDestroyed()) {
-        lyricWindow.setIgnoreMouseEvents(false, { forward: true });
+        lyricWindow.setIgnoreMouseEvents(false);
         lyricWindow.webContents.send('lyric:unlocked');
       }
       registerLyricUnlockShortcut();
-    });
+    };
+
+    // 某些机器上 Ctrl+Alt+L 会被输入法/安全软件/聊天软件占用，按顺序找第一个可用的
+    for (const key of LYRIC_UNLOCK_KEYS) {
+      let ok = false;
+      try { ok = globalShortcut.register(key, onUnlock); } catch {}
+      if (ok) {
+        lyricUnlockKey = key;
+        break;
+      }
+    }
+    if (!lyricUnlockKey) console.warn('[lyric-shortcut] 所有解锁快捷键均被占用，请点击歌词窗右上角解锁');
   } catch (e) {
     console.warn('[lyric-shortcut]', e.message);
   }
+  return lyricUnlockKey;
 }
 
 /* 开机自启 / 休眠阻止 / 全局快捷键 */
@@ -1338,7 +1371,19 @@ ipcMain.handle('lyric:ignoreMouse', (_e, ignore) => {
     lyricWindow.setIgnoreMouseEvents(lyricLocked, { forward: true });
   }
   // 锁定后通过全局快捷键解除，避免点不到按钮；设置刷新时也会补注册
-  registerLyricUnlockShortcut();
+  const key = registerLyricUnlockShortcut();
+  return { locked: lyricLocked, key: lyricKeyLabel(key), accel: key };
+});
+
+/**
+ * 锁定态下临时开关窗口命中测试：
+ * 鼠标移到「解锁」小按钮上时恢复可点击，移开继续穿透，
+ * 这样即使快捷键全部被系统占用也能点按钮解锁。
+ */
+ipcMain.handle('lyric:hit', (_e, hit) => {
+  if (!lyricWindow || lyricWindow.isDestroyed()) return false;
+  if (!lyricLocked) return false;
+  lyricWindow.setIgnoreMouseEvents(!hit, { forward: true });
   return true;
 });
 

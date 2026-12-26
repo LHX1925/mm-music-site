@@ -36,6 +36,7 @@ contextBridge.exposeInMainWorld('kg', {
     toggle: (show) => ipcRenderer.invoke('lyric:toggle', show),
     update: (payload) => ipcRenderer.invoke('lyric:update', payload),
     ignoreMouse: (ignore) => ipcRenderer.invoke('lyric:ignoreMouse', ignore),
+    hit: (on) => ipcRenderer.invoke('lyric:hit', on),
     close: () => ipcRenderer.invoke('lyric:close'),
     command: (cmd) => ipcRenderer.invoke('lyric:command', cmd),
     topmost: (on) => ipcRenderer.invoke('lyric:topmost', on),

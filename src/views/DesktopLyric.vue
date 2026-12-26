@@ -10,6 +10,10 @@ const data = ref({ text: '萌萌音乐 · 桌面歌词', tr: '', next: '', song:
 const locked = ref(false);
 const topmost = ref(true);
 const hover = ref(false);
+/** 锁定状态下实际注册成功的解锁键（Ctrl+Alt+L 被占用时会自动换成备用键） */
+const unlockKey = ref('Ctrl+Alt+L');
+const unlockHot = ref(false);
+let hitOn = false;
 const cfg = ref(readLyricCfg());
 const colorOpen = ref(false);
 const toast = ref('');
@@ -57,9 +61,43 @@ function toggleAnimate() {
   patch({ animate: !cfg.value.animate });
 }
 
-function toggleLock() {
-  locked.value = !locked.value;
-  window.kg?.lyric.ignoreMouse(locked.value);
+/**
+ * 锁定态下窗口默认鼠标穿透，但如果指针移到「解锁」小按钮上，
+ * 需要临时恢复命中测试，否则热键被占用时就彻底解不开了。
+ */
+function setHit(on) {
+  if (hitOn === on) return;
+  hitOn = on;
+  window.kg?.lyric?.hit?.(on);
+}
+function unlock() {
+  locked.value = false;
+  unlockHot.value = false;
+  hitOn = false;
+  window.kg?.lyric?.ignoreMouse?.(false);
+}
+async function toggleLock() {
+  if (locked.value) {
+    unlock();
+    return;
+  }
+  locked.value = true;
+  unlockHot.value = false;
+  hitOn = false;
+  const res = await window.kg?.lyric?.ignoreMouse?.(true);
+  if (res && typeof res === 'object') unlockKey.value = res.key || '';
+}
+function onMove(e) {
+  if (!locked.value) return;
+  const el = document.elementFromPoint(e.clientX, e.clientY);
+  const over = Boolean(el && el.closest && el.closest('.unlock-chip'));
+  unlockHot.value = over;
+  setHit(over);
+}
+function onDocLeave() {
+  if (!locked.value) return;
+  unlockHot.value = false;
+  setHit(false);
 }
 function toggleTop() {
   topmost.value = !topmost.value;
@@ -93,6 +131,8 @@ onMounted(() => {
     }),
     window.kg.on('lyric:unlocked', () => {
       locked.value = false;
+      unlockHot.value = false;
+      hitOn = false;
     }),
     window.kg.on('lyric:config', (next) => {
       if (!next) return;
@@ -103,7 +143,11 @@ onMounted(() => {
     })
   );
   window.addEventListener('storage', onStorage);
+  window.addEventListener('mousemove', onMove, { passive: true });
+  document.documentElement.addEventListener('mouseleave', onDocLeave);
   offs.push(() => window.removeEventListener('storage', onStorage));
+  offs.push(() => window.removeEventListener('mousemove', onMove));
+  offs.push(() => document.documentElement.removeEventListener('mouseleave', onDocLeave));
 });
 
 onBeforeUnmount(() => {
@@ -121,6 +165,19 @@ onBeforeUnmount(() => {
   >
     <!-- 拖拽层：空白处按住即可移动窗口 -->
     <div class="drag-layer" />
+
+    <!-- 锁定后的解锁入口：鼠标移到它上面时窗口会临时恢复可点击，热键失效也能点开 -->
+    <button
+      v-if="locked"
+      class="unlock-chip"
+      :class="{ hot: unlockHot }"
+      :title="unlockKey ? `解锁悬浮歌词（${unlockKey}）` : '解锁悬浮歌词'"
+      @click.stop="unlock"
+    >
+      <Icon name="unlock" :size="12" />
+      <span>解锁</span>
+      <kbd v-if="unlockKey">{{ unlockKey }}</kbd>
+    </button>
 
     <div class="topbar">
       <span class="song ellipsis">
@@ -172,7 +229,7 @@ onBeforeUnmount(() => {
         <button class="tool" :class="{ on: topmost }" :title="topmost ? '已置顶，点击取消' : '置顶显示'" @click="toggleTop">
           <Icon name="top" :size="14" />
         </button>
-        <button class="tool" :class="{ on: locked }" :title="locked ? '解锁（Ctrl+Alt+L）' : '锁定：鼠标穿透，不挡操作'" @click="toggleLock">
+        <button class="tool" :class="{ on: locked }" :title="locked ? `解锁（${unlockKey || '点击右上角解锁'}）` : '锁定：鼠标穿透，不挡操作'" @click="toggleLock">
           <Icon :name="locked ? 'unlock' : 'lock'" :size="14" />
         </button>
         <button class="tool danger" title="关闭桌面歌词" @click="close">
@@ -193,7 +250,7 @@ onBeforeUnmount(() => {
       <div v-if="toast" class="fav-toast">{{ toast }}</div>
     </transition>
 
-    <div v-if="locked" class="lock-hint">已锁定，按 Ctrl + Alt + L 解锁</div>
+    <div v-if="locked" class="lock-hint">已锁定 · 点击右上角解锁{{ unlockKey ? ` 或按 ${unlockKey}` : '' }}</div>
   </div>
 </template>
 
@@ -207,34 +264,23 @@ onBeforeUnmount(() => {
   gap: 2px;
   padding: 34px 26px 14px;
   border-radius: 16px;
-  /* 跟随主题的高不透明毛玻璃底：鼠标离开时背景与按钮依然清晰可见，不会整块透掉 */
-  background: rgba(255, 255, 255, 0.84);
-  backdrop-filter: blur(22px) saturate(1.5);
-  -webkit-backdrop-filter: blur(22px) saturate(1.5);
+  /*
+   * 注意：透明窗口里不要用 backdrop-filter。
+   * Windows 上透明 BrowserWindow + backdrop-filter 在鼠标离开/窗口失焦后会丢失重绘，
+   * 整块背景连同按钮一起变成全透明，只有鼠标移上去才重新出现。
+   * 这里改成不透明底色，保证任何时候都稳定可见。
+   */
+  background: #f7f9fc;
   border: 1px solid rgba(255, 255, 255, 0.72);
   box-shadow: 0 12px 34px rgba(20, 26, 38, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.75);
   overflow: hidden;
   user-select: none;
   position: relative;
-  transition: background 0.2s ease;
 }
 html[data-theme='dark'] .lyric-window {
-  background: rgba(18, 21, 28, 0.86);
+  background: #12151c;
   border-color: rgba(255, 255, 255, 0.2);
   box-shadow: 0 14px 40px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.16);
-}
-.lyric-window.hover {
-  background: rgba(255, 255, 255, 0.94);
-}
-html[data-theme='dark'] .lyric-window.hover {
-  background: rgba(24, 28, 36, 0.94);
-}
-.lyric-window.locked {
-  background: rgba(255, 255, 255, 0.8);
-  border-color: rgba(255, 255, 255, 0.6);
-}
-html[data-theme='dark'] .lyric-window.locked {
-  background: rgba(16, 19, 25, 0.82);
 }
 .drag-layer {
   position: absolute;
@@ -273,18 +319,59 @@ html[data-theme='dark'] .song {
   gap: 3px;
   padding: 3px 5px;
   border-radius: 14px;
-  background: rgba(255, 255, 255, 0.94);
+  background: #ffffff;
   border: 1px solid rgba(15, 20, 30, 0.14);
-  /* 鼠标离开时也不透明，暂停/播放/锁定等按钮始终清晰可见 */
+  /* 固定不透明，不随 hover 变化，避免透明窗口重绘丢失 */
   opacity: 1;
-  transition: opacity 0.16s ease, background 0.16s ease;
 }
 html[data-theme='dark'] .tools {
-  background: rgba(48, 54, 66, 0.92);
+  background: #303642;
   border-color: rgba(255, 255, 255, 0.18);
 }
-.lyric-window:hover .tools {
-  opacity: 1;
+.lyric-window.locked .tools {
+  visibility: hidden;
+  pointer-events: none;
+}
+.unlock-chip {
+  position: absolute;
+  top: 7px;
+  right: 10px;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px 0 8px;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #2f3440;
+  font-size: 11px;
+  line-height: 1;
+  box-shadow: 0 2px 10px rgba(15, 20, 30, 0.14), inset 0 0 0 1px rgba(15, 20, 30, 0.1);
+  -webkit-app-region: no-drag;
+  cursor: pointer;
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+html[data-theme='dark'] .unlock-chip {
+  background: #343a46;
+  color: #fff;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.4), inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+}
+.unlock-chip.hot,
+.unlock-chip:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 14px rgba(var(--kg-accent-rgb, 0, 210, 106), 0.35), inset 0 0 0 1px var(--kg-accent);
+}
+.unlock-chip kbd {
+  font: inherit;
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(15, 20, 30, 0.08);
+  opacity: 0.78;
+}
+html[data-theme='dark'] .unlock-chip kbd {
+  background: rgba(255, 255, 255, 0.12);
 }
 .tool {
   width: 22px;

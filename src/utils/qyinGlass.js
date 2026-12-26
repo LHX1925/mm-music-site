@@ -12,12 +12,6 @@ const GLASS_CONFIG = {
   appearance: 'interaction',
   quality: 'auto',
   theme: 'auto',
-  // 加强晶莹反光与磨砂厚度，让开启液态玻璃后肉眼可见全局质感
-  shine: 1.5,
-  frost: 1.35,
-  thickness: 1.25,
-  refraction: 1.2,
-  opacity: 1.15,
 };
 
 /**
