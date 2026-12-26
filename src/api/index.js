@@ -1047,8 +1047,8 @@ export async function youthRankHot(page = 1, pagesize = 20) {
 }
 
 /** 头像挂饰（dynamic 优先，url 兜底） */
-export async function userPendant(userid) {
-  const body = await get('/user/pendant', { userid });
+export async function userPendant(userid, platform) {
+  const body = await get('/user/pendant', { userid }, { platform });
   const d = body?.data || {};
   const url = d.dynamic || d.url || '';
   return { ...d, displayUrl: url, has: Boolean(url || d.pendant_id) };

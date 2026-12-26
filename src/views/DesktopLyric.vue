@@ -207,35 +207,34 @@ onBeforeUnmount(() => {
   gap: 2px;
   padding: 34px 26px 14px;
   border-radius: 16px;
-  /* 跟随主题的玻璃底，避免在浅色桌面糊成一块黑 */
-  background: rgba(255, 255, 255, 0.34);
-  backdrop-filter: blur(18px) saturate(1.5);
-  -webkit-backdrop-filter: blur(18px) saturate(1.5);
-  border: 1px solid rgba(255, 255, 255, 0.42);
-  box-shadow: 0 12px 34px rgba(20, 26, 38, 0.16);
+  /* 跟随主题的高不透明毛玻璃底：鼠标离开时背景与按钮依然清晰可见，不会整块透掉 */
+  background: rgba(255, 255, 255, 0.84);
+  backdrop-filter: blur(22px) saturate(1.5);
+  -webkit-backdrop-filter: blur(22px) saturate(1.5);
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  box-shadow: 0 12px 34px rgba(20, 26, 38, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.75);
   overflow: hidden;
   user-select: none;
   position: relative;
   transition: background 0.2s ease;
 }
 html[data-theme='dark'] .lyric-window {
-  background: rgba(12, 14, 19, 0.46);
-  border-color: rgba(255, 255, 255, 0.14);
-  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.42);
+  background: rgba(18, 21, 28, 0.86);
+  border-color: rgba(255, 255, 255, 0.2);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.16);
 }
 .lyric-window.hover {
-  background: rgba(255, 255, 255, 0.52);
+  background: rgba(255, 255, 255, 0.94);
 }
 html[data-theme='dark'] .lyric-window.hover {
-  background: rgba(12, 14, 19, 0.6);
+  background: rgba(24, 28, 36, 0.94);
 }
 .lyric-window.locked {
-  background: rgba(255, 255, 255, 0.18);
-  border-color: transparent;
-  box-shadow: none;
+  background: rgba(255, 255, 255, 0.8);
+  border-color: rgba(255, 255, 255, 0.6);
 }
 html[data-theme='dark'] .lyric-window.locked {
-  background: rgba(12, 14, 19, 0.28);
+  background: rgba(16, 19, 25, 0.82);
 }
 .drag-layer {
   position: absolute;
@@ -274,16 +273,15 @@ html[data-theme='dark'] .song {
   gap: 3px;
   padding: 3px 5px;
   border-radius: 14px;
-  background: rgba(255, 255, 255, 0.72);
-  border: 1px solid rgba(15, 20, 30, 0.1);
-  /* 浅色桌面下默认半透明会把按钮「藏」起来，这里把基础不透明度提上来，
-     保证暂停/播放等按钮不管深浅主题都清晰可见（hover 时再升到全显） */
-  opacity: 0.92;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid rgba(15, 20, 30, 0.14);
+  /* 鼠标离开时也不透明，暂停/播放/锁定等按钮始终清晰可见 */
+  opacity: 1;
   transition: opacity 0.16s ease, background 0.16s ease;
 }
 html[data-theme='dark'] .tools {
-  background: rgba(255, 255, 255, 0.1);
-  border-color: rgba(255, 255, 255, 0.1);
+  background: rgba(48, 54, 66, 0.92);
+  border-color: rgba(255, 255, 255, 0.18);
 }
 .lyric-window:hover .tools {
   opacity: 1;

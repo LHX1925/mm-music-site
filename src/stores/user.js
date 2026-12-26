@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia';
 import { computed, ref, watch } from 'vue';
 import { setRuntime } from '@/api/http';
-import { registerDev, userDetail, userVip } from '@/api';
+import { registerDev, userDetail, userPendant, userVip } from '@/api';
 import { ensureDfid, getDfid } from '@/utils/device';
 import { useAppStore } from './app';
 
@@ -20,10 +20,13 @@ function loadSession(p) {
  */
 export const useUserStore = defineStore('user', () => {
   const sessions = ref({ std: loadSession('std'), lite: loadSession('lite') });
+  /** 概念版 5.2.7 头像挂饰（按平台缓存，dynamic 优先、url 兜底） */
+  const pendants = ref({ std: null, lite: null });
   const loading = ref(false);
   const platformRef = ref('std');
 
   const session = computed(() => sessions.value[platformRef.value] || {});
+  const pendant = computed(() => pendants.value[platformRef.value] || null);
   const isLogin = computed(() => Boolean(session.value.token && session.value.userid));
   const nickname = computed(() => session.value.nickname || '未登录');
   const avatar = computed(() => session.value.avatar || '');
@@ -134,6 +137,10 @@ export const useUserStore = defineStore('user', () => {
       };
       sessions.value = { ...sessions.value, [p]: next };
       persist(p);
+      // 头像挂饰（5.2.7 appid=3116 + clientver=20000），失败不影响资料刷新
+      userPendant(next.userid, p)
+        .then((info) => { pendants.value = { ...pendants.value, [p]: info }; })
+        .catch(() => { pendants.value = { ...pendants.value, [p]: null }; });
     } catch (e) {
       console.warn('[user] 获取资料失败', e.message);
     } finally {
@@ -217,6 +224,8 @@ export const useUserStore = defineStore('user', () => {
   return {
     sessions,
     session,
+    pendants,
+    pendant,
     platformRef,
     loading,
     isLogin,

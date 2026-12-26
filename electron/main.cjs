@@ -782,6 +782,8 @@ function closeLyricWindow() {
     lyricWindow.close();
     lyricWindow = null;
   }
+  lyricLocked = false;
+  try { globalShortcut.unregister('CommandOrControl+Alt+L'); } catch {}
 }
 
 /* ------------------------------------------------------------------ */
@@ -1139,6 +1141,25 @@ function registerAppShortcuts() {
   }
 }
 
+/** 悬浮歌词锁定后的全局解锁键；设置刷新调用 unregisterAll 后也会补注册 */
+let lyricLocked = false;
+function registerLyricUnlockShortcut() {
+  try {
+    globalShortcut.unregister('CommandOrControl+Alt+L');
+    if (!lyricLocked) return;
+    globalShortcut.register('CommandOrControl+Alt+L', () => {
+      lyricLocked = false;
+      if (lyricWindow && !lyricWindow.isDestroyed()) {
+        lyricWindow.setIgnoreMouseEvents(false, { forward: true });
+        lyricWindow.webContents.send('lyric:unlocked');
+      }
+      registerLyricUnlockShortcut();
+    });
+  } catch (e) {
+    console.warn('[lyric-shortcut]', e.message);
+  }
+}
+
 /* 开机自启 / 休眠阻止 / 全局快捷键 */
 let sleepBlockerId = null;
 
@@ -1182,6 +1203,7 @@ function applySystemSettings() {
   }
   // 应用级快捷键放在最后注册，避免被上面的 unregisterAll 清掉
   registerAppShortcuts();
+  registerLyricUnlockShortcut();
 }
 
 /* ------------------------------------------------------------------ */
@@ -1311,19 +1333,12 @@ ipcMain.handle('lyric:update', (_e, payload) => {
 });
 
 ipcMain.handle('lyric:ignoreMouse', (_e, ignore) => {
+  lyricLocked = Boolean(ignore);
   if (lyricWindow && !lyricWindow.isDestroyed()) {
-    lyricWindow.setIgnoreMouseEvents(Boolean(ignore), { forward: true });
-    // 锁定后通过全局快捷键解除，避免点不到按钮
-    try {
-      globalShortcut.unregister('CommandOrControl+Alt+L');
-      if (ignore) {
-        globalShortcut.register('CommandOrControl+Alt+L', () => {
-          lyricWindow?.setIgnoreMouseEvents(false);
-          lyricWindow?.webContents.send('lyric:unlocked');
-        });
-      }
-    } catch {}
+    lyricWindow.setIgnoreMouseEvents(lyricLocked, { forward: true });
   }
+  // 锁定后通过全局快捷键解除，避免点不到按钮；设置刷新时也会补注册
+  registerLyricUnlockShortcut();
   return true;
 });
 

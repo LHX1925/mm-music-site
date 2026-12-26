@@ -12,15 +12,29 @@ const GLASS_CONFIG = {
   appearance: 'interaction',
   quality: 'auto',
   theme: 'auto',
+  // 加强晶莹反光与磨砂厚度，让开启液态玻璃后肉眼可见全局质感
+  shine: 1.5,
+  frost: 1.35,
+  thickness: 1.25,
+  refraction: 1.2,
+  opacity: 1.15,
 };
 
-/** 主要操作按钮（只挑稳定控件，避免接管弹窗/输入框/动态列表的命中区） */
+/**
+ * 主要操作按钮（只挑稳定控件）
+ * 注意：nav-item / pl-item 带 Vue 动态 v-if 子节点，玻璃运行库往根节点追加
+ * 装饰层会打乱 Vue 的 patch 锚点（曾导致「个人中心」文字竖排），因此这里排除，
+ * 改由全局 CSS 玻璃层统一提供晶莹质感。
+ */
 const BUTTON_SELECTORS = [
   '.titlebar .icon-btn',
   '.playerbar .ctl',
-  '.sidebar .nav-item',
   '.sidebar .round-btn',
-  '.sidebar .pl-item',
+  '.home .quick-card',
+  '.home .hero-card',
+  '.home .daily-card',
+  '.home .continue-btn',
+  '.home .refresh-chip',
   '.profile-page .hero-actions .btn',
   '.profile-page .btn',
   '.rank-page .groups .group',

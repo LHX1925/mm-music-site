@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import Icon from '@/components/common/Icon.vue';
+import AvatarPendant from '@/components/common/AvatarPendant.vue';
 import VipBadge from '@/components/common/VipBadge.vue';
 import lhxAvatar from '@/assets/authors/lhx.jpg';
 import shuixianAvatar from '@/assets/authors/shuixian.jpg';
@@ -366,9 +367,11 @@ onMounted(async () => {
     <!-- 账号卡 -->
     <header class="account-card">
       <div class="acc-ava">
-        <div class="acc-avatar">
-          <img :src="user.avatar || DEFAULT_AVATAR" alt="" />
-        </div>
+        <AvatarPendant :url="user.pendant?.displayUrl" :name="user.pendant?.pendant_name">
+          <div class="acc-avatar">
+            <img :src="user.avatar || DEFAULT_AVATAR" alt="" />
+          </div>
+        </AvatarPendant>
       </div>
       <div class="acc-meta">
         <div class="acc-line">

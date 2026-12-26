@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import Icon from '@/components/common/Icon.vue';
 import CoverImage from '@/components/common/CoverImage.vue';
@@ -21,6 +21,25 @@ const lyricBox = ref(null);
 const dragging = ref(false);
 const dragValue = ref(0);
 const lyricOpen = ref(true);
+/** 鼠标静止时把底部按钮收进屏幕下方，移动/点击再浮现 */
+const controlsVisible = ref(true);
+let hideTimer = null;
+function wakeControls() {
+  controlsVisible.value = true;
+  clearTimeout(hideTimer);
+  hideTimer = setTimeout(() => { controlsVisible.value = false; }, 2200);
+}
+function onKeyWake() {
+  wakeControls();
+}
+onMounted(() => {
+  wakeControls();
+  window.addEventListener('keydown', onKeyWake);
+});
+onBeforeUnmount(() => {
+  clearTimeout(hideTimer);
+  window.removeEventListener('keydown', onKeyWake);
+});
 
 const cover = computed(() => player.current?.coverBig || player.current?.cover || '');
 const liked = computed(() => library.isFavorite(player.current));
@@ -65,23 +84,14 @@ function toArtist() {
 </script>
 
 <template>
-  <div class="full-player">
+  <div class="full-player" :class="{ 'controls-on': controlsVisible }" @mousemove="wakeControls" @mousedown="wakeControls">
     <div class="bg" :style="{ backgroundImage: cover ? `url(${cover})` : '' }" />
     <div class="bg-mask" />
 
-    <header class="fp-head">
-      <button class="fold" @click="close">
-        <Icon name="chevron-down" :size="18" />
-      </button>
-      <div class="fp-title">
-        <div class="name ellipsis">{{ player.current?.name || '未在播放' }}</div>
-        <div class="singer ellipsis" @click="toArtist">{{ player.current?.singer || '' }}</div>
-      </div>
-      <button class="fold" :title="lyricOpen ? '收起歌词' : '展开歌词'" @click="lyricOpen = !lyricOpen">
-        <Icon :name="lyricOpen ? 'list' : 'note'" :size="17" />
-      </button>
-      <button class="fold" @click="openAddToPlaylist(player.current)"><Icon name="plus" :size="17" /></button>
-    </header>
+    <!-- 顶部内容已移除；返回按钮仅在鼠标活动时短暂浮出，也可按 Esc 退出 -->
+    <button class="fp-exit" title="退出全屏播放（Esc）" @click="close">
+      <Icon name="chevron-down" :size="18" />
+    </button>
 
     <div class="fp-body" :class="{ 'no-lyric': !lyricOpen }">
       <div class="left">
@@ -418,5 +428,48 @@ function toArtist() {
   width: 38px;
   text-align: center;
   font-variant-numeric: tabular-nums;
+}
+
+/* 顶部已清空：只保留鼠标活动时才短暂出现的返回按钮 */
+.fp-head { display: none !important; }
+.fp-exit {
+  position: absolute;
+  top: 16px;
+  left: 18px;
+  z-index: 5;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, 0.55);
+  color: var(--kg-text-2);
+  opacity: 0;
+  transform: translateY(-10px);
+  pointer-events: none;
+  transition: opacity 0.22s ease, transform 0.22s ease;
+}
+[data-theme='dark'] .fp-exit { background: rgba(255, 255, 255, 0.12); }
+.full-player.controls-on .fp-exit { opacity: 0.9; transform: none; pointer-events: auto; }
+.fp-exit:hover { opacity: 1 !important; }
+
+/* 底部按钮与进度条：不碰它时收进下方，鼠标移动或按键时浮现 */
+.full-player .fp-foot,
+.full-player .fp-actions {
+  opacity: 0;
+  transform: translateY(34px);
+  pointer-events: none;
+  transition: opacity 0.28s ease, transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.full-player.controls-on .fp-foot,
+.full-player.controls-on .fp-actions {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fp-exit,
+  .full-player .fp-foot,
+  .full-player .fp-actions { transition: none; transform: none; }
 }
 </style>

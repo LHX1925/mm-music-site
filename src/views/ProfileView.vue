@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import Icon from '@/components/common/Icon.vue';
+import AvatarPendant from '@/components/common/AvatarPendant.vue';
 import CoverImage from '@/components/common/CoverImage.vue';
 import VipBadge from '@/components/common/VipBadge.vue';
 import { useAppStore } from '@/stores/app';
@@ -145,9 +146,11 @@ onMounted(refresh);
     <!-- 个人信息 -->
     <section class="hero">
       <div class="ava-col">
-        <div class="avatar-lg">
-          <img :src="user.avatar || DEFAULT_AVATAR" alt="" />
-        </div>
+        <AvatarPendant :url="user.pendant?.displayUrl || pendantInfo?.displayUrl" :name="user.pendant?.pendant_name || pendantInfo?.pendant_name">
+          <div class="avatar-lg">
+            <img :src="user.avatar || DEFAULT_AVATAR" alt="" />
+          </div>
+        </AvatarPendant>
       </div>
 
       <div class="hero-meta">

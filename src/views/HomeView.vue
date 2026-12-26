@@ -77,6 +77,19 @@ const checkin = computed(() => {
   return { title: b.title, lines: b.lines, time: h };
 });
 const heroSongs = computed(() => daily.value.slice(0, 6));
+/** 首页卡片封面：优先用推荐歌曲，不足时依次取歌单 / 榜单 / 喜欢 / 最近，保证四张卡各不相同 */
+const heroCovers = computed(() => {
+  const covers = [
+    ...daily.value.map((s) => s.cover),
+    ...playlists.value.map((p) => p.cover),
+    ...ranks.value.map((r) => r.cover),
+    ...library.favorites.map((s) => s.cover),
+    ...library.recent.map((s) => s.cover),
+  ].filter(Boolean);
+  const uniq = [...new Set(covers)];
+  const fallback = uniq.length ? uniq : (dailyCover.value ? [dailyCover.value] : []);
+  return [0, 1, 2, 3, 4].map((i) => fallback[i % fallback.length] || '');
+});
 const tasteHint = computed(() => {
   const names = tasteProfile.value.topSingers.slice(0, 3).map((x) => x.name);
   return names.length ? `按你的口味 · 常听 ${names.join('、')}` : '每日推荐 · 每天更新';
@@ -100,11 +113,20 @@ const quickEntries = [
 ];
 
 /** 每日推荐池：每日推荐 + 猜你喜欢 + 私人 FM 合并去重，保证数量足够多，播完还能继续 */
+function asSongs(value) {
+  if (Array.isArray(value)) return value;
+  if (!value || typeof value !== 'object') return [];
+  if (Array.isArray(value.songs)) return value.songs;
+  if (Array.isArray(value.data)) return value.data;
+  const d = value.data || value;
+  return d.song_list || d.songs || d.list || d.info || [];
+}
+
 function mergeSongs(...groups) {
   const seen = new Set();
   const out = [];
   for (const g of groups) {
-    for (const s of g || []) {
+    for (const s of asSongs(g)) {
       if (!s?.hash) continue;
       const key = `${s.hash}_${s.albumAudioId}`;
       if (seen.has(key)) continue;
@@ -164,7 +186,15 @@ async function load() {
 
     // 打卡精选：只用「猜你喜欢 + 私人FM」，不掺下面的每日推荐
     checkinPool.value = mergeSongs(likeSongs, fmSongs);
-    const pool = mergeSongs(recSongs, likeSongs, fmSongs, newSongs.status === 'fulfilled' ? newSongs.value : []);
+    let pool = mergeSongs(recSongs, likeSongs, fmSongs, asSongs(newSongs.status === 'fulfilled' ? newSongs.value : []));
+    // 任何一路接口为空时，再退到本地听歌记录与榜单，保证首页不会出现「共 0 首」
+    if (!pool.length) {
+      const fallbackRanks = ranks.value.filter((r) => r?.id).slice(0, 3);
+      const rankLists = await Promise.all(
+        fallbackRanks.map((r) => rankAudios(r.id, 1, 50).then((x) => x.songs || []).catch(() => []))
+      );
+      pool = mergeSongs(...rankLists, library.favorites, library.recent, likeSongs, fmSongs);
+    }
     // 按个人口味重新排序，解决「每日推荐和平时听的完全不对味」
     daily.value = tasteProfile.value.hasTaste
       ? pickDiverse(scoreCandidates(pool, tasteProfile.value), 60, 3)
@@ -205,7 +235,7 @@ async function fetchFreshBatch(limit = 30) {
     tasks.push(everydayStyleRecommend({ tagids: profile.tagIds.slice(0, 8).join(',') }).catch(() => []));
   }
   const results = await Promise.all(tasks.flat());
-  const candidates = mergeSongs(...results.map((r) => (Array.isArray(r) ? r : [])).flat());
+  const candidates = mergeSongs(...results.map((r) => asSongs(r)).flat());
 
   const filterSeen = (list) => list.filter((s) => !seenPool.has(songKey(s)));
   let scored = scoreCandidates(filterSeen(candidates), profile, { excludeKeys: seenPool });
@@ -322,13 +352,13 @@ function playContinue() {
         </div>
         <div class="hero-cover">
           <span class="vinyl" />
-          <CoverImage :src="dailyCover || heroSongs[0]?.cover" :size="72" :radius="8" class="hero-cover-img" />
+          <CoverImage :src="dailyCover || heroCovers[0]" :size="72" :radius="8" class="hero-cover-img" />
         </div>
       </div>
 
       <div class="hero-card" @click="router.push('/fm')">
         <div class="hero-img">
-          <CoverImage :src="heroSongs[1]?.cover || dailyCover" size="100%" :radius="8" />
+          <CoverImage :src="heroCovers[1]" size="100%" :radius="8" />
           <div class="hero-mask">
             <span class="hero-tag">Daily 30</span>
           </div>
@@ -339,7 +369,7 @@ function playContinue() {
 
       <div class="hero-card" @click="playDaily">
         <div class="hero-img">
-          <CoverImage :src="heroSongs[2]?.cover || dailyCover" size="100%" :radius="8" />
+          <CoverImage :src="heroCovers[2]" size="100%" :radius="8" />
           <div class="hero-mask">
             <span class="hero-tag">{{ daily.length || 30 }} 首</span>
           </div>
@@ -350,7 +380,7 @@ function playContinue() {
 
       <div class="hero-card" @click="router.push('/discover?tab=brush')">
         <div class="hero-img">
-          <CoverImage :src="heroSongs[3]?.cover || dailyCover" size="100%" :radius="8" />
+          <CoverImage :src="heroCovers[3]" size="100%" :radius="8" />
           <div class="hero-mask">
             <span class="hero-tag">刷歌</span>
           </div>
@@ -361,7 +391,7 @@ function playContinue() {
 
       <div class="hero-card" @click="router.push('/discover?tab=ai')">
         <div class="hero-img">
-          <CoverImage :src="heroSongs[4]?.cover || dailyCover" size="100%" :radius="8" />
+          <CoverImage :src="heroCovers[4]" size="100%" :radius="8" />
           <div class="hero-mask">
             <span class="hero-tag">AI</span>
           </div>
@@ -438,7 +468,9 @@ function playContinue() {
           </span>
           <Icon name="play" :size="14" class="dc-play" filled />
         </button>
-        <div v-if="!daily.length" class="daily-empty">暂无推荐内容，登录后可获得更精准的每日推荐</div>
+        <div v-if="!daily.length" class="daily-empty">
+          {{ loading ? '正在为你准备推荐…' : user.isLogin ? '暂时没取到推荐，点右上角「换一批」再试一下' : '登录后每日推荐会更贴合你的口味' }}
+        </div>
       </div>
     </div>
 

@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import Icon from '@/components/common/Icon.vue';
+import AvatarPendant from '@/components/common/AvatarPendant.vue';
 import CoverImage from '@/components/common/CoverImage.vue';
 import VipBadge from '@/components/common/VipBadge.vue';
 import { useAppStore } from '@/stores/app';
@@ -120,9 +121,11 @@ function onUserCommand(cmd) {
       <el-dropdown trigger="click" placement="bottom-start" @command="onUserCommand">
         <div class="user-card">
           <div class="user-ava">
-            <div class="avatar">
-              <img :src="user.avatar || DEFAULT_AVATAR" alt="" />
-            </div>
+            <AvatarPendant :url="user.pendant?.displayUrl" :name="user.pendant?.pendant_name">
+              <div class="avatar">
+                <img :src="user.avatar || DEFAULT_AVATAR" alt="" />
+              </div>
+            </AvatarPendant>
           </div>
           <div class="user-meta">
             <div class="user-name ellipsis">{{ user.isLogin ? user.nickname : '未登录' }}</div>
