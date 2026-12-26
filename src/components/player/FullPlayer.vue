@@ -3,7 +3,6 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router';
 import Icon from '@/components/common/Icon.vue';
 import CoverImage from '@/components/common/CoverImage.vue';
-import ProgressSlider from '@/components/common/ProgressSlider.vue';
 import { usePlayerStore } from '@/stores/player';
 import { useLibraryStore } from '@/stores/library';
 import { useUiStore } from '@/stores/ui';
@@ -18,8 +17,6 @@ const router = useRouter();
 const { openAddToPlaylist } = useSongActions();
 
 const lyricBox = ref(null);
-const dragging = ref(false);
-const dragValue = ref(0);
 const lyricOpen = ref(true);
 /** 鼠标静止时把底部按钮收进屏幕下方，移动/点击再浮现 */
 const controlsVisible = ref(true);
@@ -43,10 +40,6 @@ onBeforeUnmount(() => {
 
 const cover = computed(() => player.current?.coverBig || player.current?.cover || '');
 const liked = computed(() => library.isFavorite(player.current));
-const progressValue = computed({
-  get: () => (dragging.value ? dragValue.value : player.progress),
-  set: (v) => (dragValue.value = v),
-});
 
 watch(
   () => player.lyricIndex,
@@ -138,42 +131,6 @@ function toArtist() {
         </div>
       </div>
     </div>
-
-    <footer class="fp-foot">
-      <div class="fp-controls">
-        <button class="ctl" @click="player.setMode()" :title="player.playModeLabel">
-          <Icon :name="player.mode === 'single' ? 'repeat-one' : player.mode === 'shuffle' ? 'shuffle' : 'repeat'" :size="18" />
-        </button>
-        <button class="ctl" @click="player.prev()"><Icon name="prev" :size="20" /></button>
-        <button class="big-play" @click="player.toggle()">
-          <Icon :name="player.playing ? 'pause' : 'play'" :size="24" color="#fff" :filled="!player.playing" />
-        </button>
-        <button class="ctl" @click="player.next()"><Icon name="next" :size="20" /></button>
-        <button class="ctl" @click="ui.showQueue = true"><Icon name="queue" :size="18" /></button>
-      </div>
-      <div class="fp-progress">
-        <span class="time">{{ player.progressText }}</span>
-        <ProgressSlider
-          v-model="progressValue"
-          :max="player.duration || player.current?.duration || 0"
-          :buffered="player.buffered"
-          :climax="player.climax"
-          @dragstart="dragging = true; dragValue = player.progress"
-          @change="dragging = false; player.seek($event)"
-        />
-        <span class="time">{{ player.durationText }}</span>
-        <el-dropdown trigger="click" @command="player.setRate">
-          <button class="rate">{{ player.rate === 1 ? '1.0x' : `${player.rate}x` }}</button>
-          <template #dropdown>
-            <el-dropdown-menu>
-              <el-dropdown-item v-for="r in [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]" :key="r" :command="r">
-                {{ r === 1 ? '正常速度' : `${r}x` }}
-              </el-dropdown-item>
-            </el-dropdown-menu>
-          </template>
-        </el-dropdown>
-      </div>
-    </footer>
   </div>
 </template>
 
@@ -210,10 +167,6 @@ function toArtist() {
 [data-theme='dark'] .fold {
   background: rgba(255, 255, 255, 0.1);
   color: #eceef3;
-}
-[data-theme='dark'] .rate,
-[data-theme='dark'] .ctl:hover {
-  background: rgba(255, 255, 255, 0.09);
 }
 [data-theme='dark'] .line.active {
   text-shadow: 0 2px 18px rgba(var(--kg-accent-rgb), 0.45);
@@ -266,17 +219,6 @@ function toArtist() {
 }
 .fp-body.no-lyric .left {
   transform: scale(1.04);
-}
-.rate {
-  height: 22px;
-  padding: 0 8px;
-  border-radius: 6px;
-  font-size: 10.5px;
-  color: var(--kg-text-2);
-  border: 1px solid var(--kg-line-2);
-  background: rgba(255, 255, 255, 0.6);
-  margin-left: 4px;
-  font-variant-numeric: tabular-nums;
 }
 .left {
   display: flex;
@@ -383,51 +325,18 @@ function toArtist() {
   font-size: 12.5px;
   color: var(--kg-text-3);
 }
-.fp-foot {
-  position: relative;
-  padding: 0 54px 26px;
-  flex: 0 0 auto;
+
+/* 底部播放控制/进度条已整体去除；仅保留喜欢/评论/MV 操作行 */
+.full-player .fp-actions {
+  opacity: 0;
+  transform: translateY(28px);
+  pointer-events: none;
+  transition: opacity 0.28s ease, transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
 }
-.fp-controls {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 26px;
-  margin-bottom: 10px;
-}
-.ctl {
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  color: var(--kg-text-2);
-}
-.ctl:hover {
-  background: rgba(255, 255, 255, 0.7);
-}
-.big-play {
-  width: 54px;
-  height: 54px;
-  border-radius: 50%;
-  background: var(--kg-accent);
-  display: grid;
-  place-items: center;
-  box-shadow: 0 10px 24px rgba(var(--kg-accent-rgb), 0.3);
-}
-.fp-progress {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  max-width: 720px;
-  margin: 0 auto;
-}
-.time {
-  font-size: 11px;
-  color: var(--kg-text-2);
-  width: 38px;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
+.full-player.controls-on .fp-actions {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
 }
 
 /* 顶部已清空：只保留鼠标活动时才短暂出现的返回按钮 */
@@ -453,23 +362,9 @@ function toArtist() {
 .full-player.controls-on .fp-exit { opacity: 0.9; transform: none; pointer-events: auto; }
 .fp-exit:hover { opacity: 1 !important; }
 
-/* 底部按钮与进度条：不碰它时收进下方，鼠标移动或按键时浮现 */
-.full-player .fp-foot,
-.full-player .fp-actions {
-  opacity: 0;
-  transform: translateY(34px);
-  pointer-events: none;
-  transition: opacity 0.28s ease, transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
-}
-.full-player.controls-on .fp-foot,
-.full-player.controls-on .fp-actions {
-  opacity: 1;
-  transform: none;
-  pointer-events: auto;
-}
+
 @media (prefers-reduced-motion: reduce) {
   .fp-exit,
-  .full-player .fp-foot,
   .full-player .fp-actions { transition: none; transform: none; }
 }
 </style>
