@@ -45,6 +45,29 @@ let observer = null;
 let scheduled = false;
 let started = false;
 
+/**
+ * 记录每个已挂载玻璃宿主按钮上，运行库依赖的 class。
+ * Vue 在动态 :class 变化时会整体重写 el.className（例如每日推荐卡片播放态加 on），
+ * 会把 qg-host / qg-button / qg-relative 冲掉，导致装饰层 .qg-lens 退化成普通文档流元素，
+ * 把卡片里的歌名歌手区域挤成 0 宽（看起来就是空白卡片）。
+ * 这里监听 class 变化并立即补回，运行库内部状态无需重建。
+ */
+const hostClasses = new WeakMap();
+
+function rememberHostClasses(el) {
+  const need = ['qg-host', 'qg-button', 'qg-tabs', 'qg-relative'].filter((c) => el.classList.contains(c));
+  if (need.length) hostClasses.set(el, need);
+}
+
+function restoreHostClasses(el) {
+  const need = hostClasses.get(el);
+  if (!need) return;
+  for (const c of need) {
+    if (!el.classList.contains(c)) el.classList.add(c);
+  }
+}
+
+
 function glass() {
   return typeof window !== 'undefined' ? window.QyinGlass : null;
 }
@@ -69,6 +92,7 @@ function mountButton(q, el) {
     contentMotion: 'subtle',
     wrapText: false,
   });
+  rememberHostClasses(el);
 }
 
 function mountTabs(q, el) {
@@ -92,6 +116,7 @@ function mountTabs(q, el) {
       node.click();
     },
   });
+  rememberHostClasses(el);
 }
 
 /** 同步 aria-current，避免镜片停在上一个选项 */
@@ -153,12 +178,23 @@ export function setQyinGlassEnabled(next) {
   document.documentElement.style.setProperty('--qg-accent', 'var(--kg-accent, currentColor)');
   if (!observer && typeof MutationObserver !== 'undefined') {
     observer = new MutationObserver((records) => {
-      // 只对新增/移除节点响应；忽略玻璃运行库自己在按压时切换的 class
-      if (records.some((r) => r.type === 'childList' && (r.addedNodes.length || r.removedNodes.length))) {
-        scheduleSync();
+      let needSync = false;
+      for (const r of records) {
+        if (r.type === 'attributes' && r.attributeName === 'class' && hostClasses.has(r.target)) {
+          // 框架重写 class 后立即把玻璃所需类补回，避免装饰层把内容挤没
+          restoreHostClasses(r.target);
+        } else if (r.type === 'childList' && (r.addedNodes.length || r.removedNodes.length)) {
+          needSync = true;
+        }
       }
+      if (needSync) scheduleSync();
     });
-    observer.observe(root() || document.body, { childList: true, subtree: true });
+    observer.observe(root() || document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['class'],
+    });
   }
   scheduleSync();
 }

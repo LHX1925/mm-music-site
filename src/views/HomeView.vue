@@ -470,11 +470,11 @@ function playContinue() {
           <CoverImage :src="s.cover" :size="52" :radius="8" />
           <span class="dc-meta">
             <span class="dc-name">
-              <span class="ellipsis">{{ s.name }}</span>
+              <span class="ellipsis">{{ s.name || '未知歌曲' }}</span>
               <span v-if="songFlagsOf(s).isVip" class="badge-vip">VIP</span>
               <span v-if="songFlagsOf(s).hasMv" class="mv-tag">MV</span>
             </span>
-            <span class="dc-singer ellipsis">{{ s.singer }}</span>
+            <span class="dc-singer ellipsis">{{ s.singer || '未知歌手' }}</span>
           </span>
           <Icon name="play" :size="14" class="dc-play" filled />
         </button>

@@ -695,3 +695,10 @@ html.dark .el-dropdown-menu {
 .fade-leave-to {
   opacity: 0;
 }
+
+/* 青音液态玻璃兜底：即使宿主按钮的 class 被框架重写，
+   装饰层也绝不参与文档流，避免把卡片文字挤成 0 宽 */
+.qg-lens {
+  position: absolute !important;
+  pointer-events: none !important;
+}

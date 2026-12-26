@@ -38,11 +38,53 @@ export const useLibraryStore = defineStore('library', () => {
     lite: normalizeState(load('lite')),
   });
 
+  /**
+   * 修复旧版本存下来的脏歌曲记录：
+   * - 某些历史接口没有歌手信息，导致 singer 为空串
+   * - 少数记录只有 hash，歌名/歌手/封面全丢
+   * 这里能补的补全（从 raw 或「歌手 - 歌名」拆分），补不了的直接丢弃，
+   * 避免「最近播放」以及首页兜底推荐里出现空白卡片。
+   */
+  function repairSongs(list = []) {
+    const out = [];
+    const seen = new Set();
+    for (const src of list || []) {
+      if (!src || typeof src !== 'object' || !src.hash) continue;
+      const raw = src.raw || {};
+      let name = src.name || raw.songname || raw.name || raw.SongName || raw.filename || '';
+      let singer = src.singer || raw.author_name || raw.singername || raw.SingerName || '';
+      if (!singer && Array.isArray(raw.singerinfo)) {
+        singer = raw.singerinfo.map((x) => x?.name || x?.author_name).filter(Boolean).join('、');
+      }
+      if (!singer && !raw.singer && typeof name === 'string') {
+        const idx = name.indexOf(' - ');
+        if (idx > 0) {
+          singer = name.slice(0, idx).trim();
+          name = name.slice(idx + 3).trim();
+        }
+      }
+      const cover = src.cover || raw.trans_param?.union_cover || raw.cover || raw.sizable_cover || '';
+      // 歌名、歌手、封面全都没有的脏数据直接丢掉
+      if (!name && !singer && !cover) continue;
+      const fixed = {
+        ...src,
+        name: name || '未知歌曲',
+        singer: singer || '未知歌手',
+        cover,
+      };
+      const key = `${fixed.hash}_${fixed.albumAudioId || 0}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(fixed);
+    }
+    return out;
+  }
+
   function normalizeState(s = {}) {
     return {
-      favorites: s.favorites || [],
-      recent: s.recent || [],
-      preview: s.preview || [],
+      favorites: repairSongs(s.favorites || []),
+      recent: repairSongs(s.recent || []),
+      preview: repairSongs(s.preview || []),
     };
   }
 
