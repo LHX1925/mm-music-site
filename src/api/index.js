@@ -1117,3 +1117,5 @@ export async function userQuota() {
 }
 
 export { request };
+/** 全量补齐 KuGouMusicApi 其余路由（含 continuePlayInfo / callApi） */
+export * from './extended';

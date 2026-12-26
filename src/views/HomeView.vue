@@ -2,12 +2,27 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
-import { everydayRecommend, personalFm, rankAudios, rankList, recommendSongs, topPlaylists } from '@/api';
+import {
+  artistAudios,
+  audioRelated,
+  continuePlayInfo,
+  everydayRecommend,
+  everydayStyleRecommend,
+  personalFm,
+  rankAudios,
+  rankList,
+  recommendSongs,
+  topPlaylists,
+  topSong,
+  userPreference,
+} from '@/api';
+import { buildTasteProfile, pickDiverse, scoreCandidates, songKey } from '@/utils/recommendTaste';
 import Icon from '@/components/common/Icon.vue';
 import CoverImage from '@/components/common/CoverImage.vue';
 import SectionHeader from '@/components/common/SectionHeader.vue';
 import PlaylistCard from '@/components/common/PlaylistCard.vue';
 import { useAppStore } from '@/stores/app';
+import { useLibraryStore } from '@/stores/library';
 import { useUiStore } from '@/stores/ui';
 import { usePlayerStore } from '@/stores/player';
 import { useUserStore } from '@/stores/user';
@@ -16,6 +31,7 @@ import { songFlagsOf } from '@/utils/songFlags';
 import { formatCount } from '@/utils/format';
 
 const app = useAppStore();
+const library = useLibraryStore();
 const ui = useUiStore();
 const user = useUserStore();
 const player = usePlayerStore();
@@ -30,6 +46,11 @@ const playlists = ref([]);
 const ranks = ref([]);
 const dailyCover = ref('');
 const poolBusy = ref(false);
+/** 继续播放（对应手机版首页「继续播放」入口，来自 /lastest/songs/listen） */
+const continueList = ref([]);
+const continueMeta = ref({ device: '', name: '' });
+/** 个人口味画像与提示 */
+const tasteProfile = ref(buildTasteProfile());
 
 const greetName = computed(() => (user.isLogin ? user.nickname : '酷狗用户'));
 
@@ -56,6 +77,17 @@ const checkin = computed(() => {
   return { title: b.title, lines: b.lines, time: h };
 });
 const heroSongs = computed(() => daily.value.slice(0, 6));
+const tasteHint = computed(() => {
+  const names = tasteProfile.value.topSingers.slice(0, 3).map((x) => x.name);
+  return names.length ? `按你的口味 · 常听 ${names.join('、')}` : '每日推荐 · 每天更新';
+});
+
+/** 从归一化歌曲中取歌手 ID（用于拉取同歌手更多单曲） */
+function artistIdOf(s) {
+  if (!s) return 0;
+  if (Array.isArray(s.singerIds) && s.singerIds[0]) return Number(s.singerIds[0]) || 0;
+  return Number(s.raw?.SingerId || s.raw?.singer_id || s.raw?.author_id || s.raw?.AuthorID || 0) || 0;
+}
 
 /** 首页快捷入口：插画来自 /assets/home，按功能各配一张 */
 const quickEntries = [
@@ -103,21 +135,41 @@ const seenPool = new Set();
 async function load() {
   loading.value = true;
   try {
-    const [rec, like, fm, pl, rk] = await Promise.allSettled([
+    const [rec, like, fm, pl, rk, pref, cont, newSongs] = await Promise.allSettled([
       everydayRecommend(app.platform),
       recommendSongs(app.platform),
       personalFm(app.platform, { action: 'play' }),
       topPlaylists({ categoryId: 0, pagesize: 12 }),
       rankList(),
+      userPreference(app.platform),
+      user.isLogin ? continuePlayInfo(app.platform) : Promise.resolve({ songs: [] }),
+      topSong({ pagesize: 30 }),
     ]);
     const recSongs = rec.status === 'fulfilled' ? rec.value.songs || [] : [];
     if (rec.status === 'fulfilled') dailyCover.value = rec.value.cover || '';
     const likeSongs = like.status === 'fulfilled' ? like.value || [] : [];
     const fmSongs = fm.status === 'fulfilled' ? fm.value || [] : [];
+    continueList.value = cont.status === 'fulfilled' ? cont.value.songs || [] : [];
+    continueMeta.value = cont.status === 'fulfilled'
+      ? { device: cont.value.device || '', name: cont.value.name || '' }
+      : { device: '', name: '' };
+
+    tasteProfile.value = buildTasteProfile({
+      favorites: library.favorites,
+      recent: library.recent,
+      listenHistory: library.listenHistory,
+      continueSongs: continueList.value,
+      preference: pref.status === 'fulfilled' ? pref.value : null,
+    });
+
     // 打卡精选：只用「猜你喜欢 + 私人FM」，不掺下面的每日推荐
     checkinPool.value = mergeSongs(likeSongs, fmSongs);
-    daily.value = mergeSongs(recSongs, likeSongs, fmSongs);
-    daily.value.forEach((s) => seenPool.add(keyOf(s)));
+    const pool = mergeSongs(recSongs, likeSongs, fmSongs, newSongs.status === 'fulfilled' ? newSongs.value : []);
+    // 按个人口味重新排序，解决「每日推荐和平时听的完全不对味」
+    daily.value = tasteProfile.value.hasTaste
+      ? pickDiverse(scoreCandidates(pool, tasteProfile.value), 60, 3)
+      : pool;
+    daily.value.forEach((s) => seenPool.add(songKey(s)));
     if (pl.status === 'fulfilled') playlists.value = (pl.value.playlists || []).slice(0, 12);
     if (rk.status === 'fulfilled') ranks.value = (rk.value || []).slice(0, 6);
   } finally {
@@ -126,37 +178,51 @@ async function load() {
 }
 
 /**
- * 取一批没露过面的新歌。
- * 私人 FM 在未登录时只会重复返回同 5 首，所以依次退到「猜你喜欢」和随机榜单，
- * 保证「换一批」每次都有实打实的新内容。
+ * 按个人口味取一批没露过面的新歌：
+ * 1) 私人FM / 猜你喜欢 / 每日推荐 / 新歌速递 / 风格推荐（口味标签）
+ * 2) 常听歌手的更多单曲 + 喜欢歌曲的相似推荐（最贴个人胃口）
+ * 3) 榜单只作为最后兜底，且同样按口味打分排序，不再随机塞热歌
  */
 async function fetchFreshBatch(limit = 30) {
-  const out = [];
-  const local = new Set();
-  const consider = (list) => {
-    for (const s of list || []) {
-      if (out.length >= limit) return;
-      const k = keyOf(s);
-      if (!k || local.has(k) || seenPool.has(k)) continue;
-      local.add(k);
-      out.push(s);
-    }
-  };
+  const profile = tasteProfile.value;
+  const topSingers = (library.favorites.length ? library.favorites : library.recent)
+    .map((s) => ({ song: s, id: artistIdOf(s) }))
+    .filter((x) => x.id > 0);
+  const artistIds = [];
+  for (const x of topSingers) if (!artistIds.includes(x.id)) artistIds.push(x.id);
+  const seedSongs = (library.favorites.length ? library.favorites : library.recent)
+    .filter((s) => s.albumAudioId).slice(0, 2);
 
-  // 1) 私人 FM / 猜你喜欢：登录后最贴身的一路
-  consider(await personalFm(app.platform, { action: 'play' }).catch(() => []));
-  if (out.length < limit) consider(await recommendSongs(app.platform).catch(() => []));
+  const tasks = [
+    personalFm(app.platform, { action: 'play' }).catch(() => []),
+    recommendSongs(app.platform).catch(() => []),
+    everydayRecommend(app.platform).then((r) => r.songs || []).catch(() => []),
+    topSong({ pagesize: 30 }).catch(() => []),
+    artistIds.slice(0, 3).map((id) => artistAudios({ id, pagesize: 30, sort: 'hot' }).catch(() => [])),
+    seedSongs.map((s) => audioRelated({ album_audio_id: s.albumAudioId, pagesize: 30 }).catch(() => [])),
+  ];
+  if (profile.tagIds.length) {
+    tasks.push(everydayStyleRecommend({ tagids: profile.tagIds.slice(0, 8).join(',') }).catch(() => []));
+  }
+  const results = await Promise.all(tasks.flat());
+  const candidates = mergeSongs(...results.map((r) => (Array.isArray(r) ? r : [])).flat());
 
-  // 2) 随机榜单兜底：每次挑几个不同榜单、随机翻页，量大且每次都不一样
+  const filterSeen = (list) => list.filter((s) => !seenPool.has(songKey(s)));
+  let scored = scoreCandidates(filterSeen(candidates), profile, { excludeKeys: seenPool });
+  let out = pickDiverse(scored, limit, 3);
+
+  // 候选不足时才退到榜单，且仍然按口味排序
   if (out.length < limit) {
     let pool = ranks.value.filter((r) => r?.id);
     if (!pool.length) pool = (await rankList().catch(() => [])).filter((r) => r?.id);
+    const extra = [];
     for (const r of shuffle(pool).slice(0, 4)) {
-      if (out.length >= limit) break;
       const page = 1 + Math.floor(Math.random() * 3);
       const res = await rankAudios(r.id, page, 50).catch(() => ({ songs: [] }));
-      consider(res.songs);
+      extra.push(...(res.songs || []));
     }
+    scored = scoreCandidates(filterSeen([...candidates, ...extra]), profile, { excludeKeys: seenPool });
+    out = pickDiverse(scored, limit, 3);
   }
 
   return out;
@@ -179,7 +245,7 @@ async function refreshDaily() {
     }
     // 新的一批放最前，旧歌保留在后面（最多留 150 首，避免无限膨胀）
     daily.value = mergeSongs(batch, daily.value).slice(0, 150);
-    batch.forEach((s) => seenPool.add(keyOf(s)));
+    batch.forEach((s) => seenPool.add(songKey(s)));
     ElMessage({ message: `已换一批 · 新增 ${batch.length} 首`, type: 'success', grouping: true, duration: 1800 });
   } finally {
     poolBusy.value = false;
@@ -214,6 +280,13 @@ function playCheckin() {
     return;
   }
   playAll(list, 0, '打卡精选');
+}
+
+/** 继续播放：从上次设备最后播放的歌曲接着听，队列里保留完整的续播记录 */
+function playContinue() {
+  const list = continueList.value;
+  if (!list.length) return;
+  playAll(list, 0, '继续播放');
 }
 </script>
 
@@ -298,6 +371,24 @@ function playCheckin() {
       </div>
     </div>
 
+    <!-- 继续播放：来自手机版首页同款 /lastest/songs/listen 接口 -->
+    <div v-if="continueList.length" class="continue-bar">
+      <CoverImage :src="continueList[0].cover" :size="48" :radius="8" />
+      <div class="continue-text">
+        <div class="continue-title">
+          继续播放
+          <span v-if="continueMeta.device" class="continue-device">{{ continueMeta.device }}</span>
+        </div>
+        <div class="continue-sub ellipsis">
+          {{ continueList[0].name }} - {{ continueList[0].singer }} · 共 {{ continueList.length }} 首
+        </div>
+      </div>
+      <button class="continue-btn" title="从上次播放的歌曲继续听" @click="playContinue">
+        <Icon name="play" :size="14" color="#fff" filled />
+        <span>继续播放</span>
+      </button>
+    </div>
+
     <!-- 快捷入口：本地 / 云盘 / 听书 / 电台 / 试听 -->
     <div class="quick-row">
       <button v-for="q in quickEntries" :key="q.path" class="quick-card" @click="router.push(q.path)">
@@ -317,7 +408,8 @@ function playCheckin() {
     <div class="block">
       <SectionHeader title="每日推荐" :show-play="Boolean(daily.length)" @play="playDaily">
         <template #right>
-          <span class="sub-note">共 {{ daily.length }} 首 · 每天更新</span>
+          <span class="sub-note">{{ tasteHint }}</span>
+          <span class="sub-note">共 {{ daily.length }} 首</span>
           <button class="refresh-chip" :disabled="poolBusy" title="换一批每日推荐" @click="refreshDaily">
             <Icon name="refresh" :size="12" :class="{ spin: poolBusy }" />
             <span>换一批</span>
@@ -500,6 +592,60 @@ function playCheckin() {
 }
 .report:hover {
   color: var(--kg-text);
+}
+
+.continue-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  margin: -8px 0 18px;
+  border-radius: 10px;
+  background: var(--kg-panel);
+  border: 1px solid var(--kg-line-2);
+  max-width: 1180px;
+}
+.continue-text {
+  flex: 1;
+  min-width: 0;
+}
+.continue-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--kg-text);
+}
+.continue-device {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--kg-text-2);
+  padding: 1px 7px;
+  border-radius: 99px;
+  background: var(--kg-hover);
+}
+.continue-sub {
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--kg-text-2);
+}
+.continue-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border: none;
+  border-radius: 99px;
+  background: var(--kg-accent);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  flex: none;
+}
+.continue-btn:hover {
+  filter: brightness(1.06);
 }
 
 .hero {

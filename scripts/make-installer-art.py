@@ -90,7 +90,7 @@ def text_w(draw, s, font):
 
 def main():
     with open(os.path.join(ROOT, "package.json"), "r", encoding="utf-8") as f:
-        ver = json.load(f).get("version", "1.2.5")
+        ver = json.load(f).get("version", "1.2.6")
     ver_label = f"v{ver}"
 
     font_path = find_font(
